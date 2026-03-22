@@ -1,8 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 """
-Ensures all fields in a config dataclass have default values
-and that each field has a docstring.
+Validate ``@config`` dataclasses used in the codebase.
+
+Currently this enforces that each field:
+- has a default value,
+- has an attribute docstring, and
+- uses ``Literal[...]`` directly instead of ``Union[Literal[...], ...]``.
+
+It also verifies that ``@config`` is not combined with other decorators.
 """
 
 import ast
@@ -11,6 +17,26 @@ import sys
 from itertools import pairwise
 
 import regex as re
+
+
+def _get_dotted_name(node: ast.expr) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        parent = _get_dotted_name(node.value)
+        if parent is None:
+            return None
+        return f"{parent}.{node.attr}"
+    return None
+
+
+def _is_named_annotation(node: ast.expr, *names: str) -> bool:
+    dotted_name = _get_dotted_name(node)
+    if dotted_name is None:
+        return False
+
+    short_name = dotted_name.rsplit(".", 1)[-1]
+    return dotted_name in names or short_name in names
 
 
 def get_attr_docs(cls_node: ast.ClassDef) -> dict[str, str]:
@@ -81,8 +107,13 @@ def validate_class(class_node: ast.ClassDef):
             # and https://docs.python.org/3/library/dataclasses.html#init-only-variables
             if (
                 isinstance(stmt.annotation, ast.Subscript)
-                and isinstance(stmt.annotation.value, ast.Name)
-                and stmt.annotation.value.id in {"ClassVar", "InitVar"}
+                and _is_named_annotation(
+                    stmt.annotation.value,
+                    "ClassVar",
+                    "InitVar",
+                    "typing.ClassVar",
+                    "dataclasses.InitVar",
+                )
             ):
                 continue
 
@@ -104,8 +135,11 @@ def validate_class(class_node: ast.ClassDef):
 
                 if (
                     isinstance(stmt.annotation, ast.Subscript)
-                    and isinstance(stmt.annotation.value, ast.Name)
-                    and stmt.annotation.value.id == "Union"
+                    and _is_named_annotation(
+                        stmt.annotation.value,
+                        "Union",
+                        "typing.Union",
+                    )
                     and isinstance(stmt.annotation.slice, ast.Tuple)
                 ):
                     args = stmt.annotation.slice.elts
@@ -113,8 +147,11 @@ def validate_class(class_node: ast.ClassDef):
                         arg
                         for arg in args
                         if isinstance(arg, ast.Subscript)
-                        and isinstance(arg.value, ast.Name)
-                        and arg.value.id == "Literal"
+                        and _is_named_annotation(
+                            arg.value,
+                            "Literal",
+                            "typing.Literal",
+                        )
                     ]
                     if len(literal_args) > 1:
                         fail(

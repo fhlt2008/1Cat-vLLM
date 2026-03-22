@@ -27,6 +27,15 @@ class _TestConfig3:
     """docstring"""
 '''
 
+_TestConfig4 = '''
+import typing
+
+@config
+class _TestConfig4:
+    a: typing.Union[typing.Literal[1], typing.Literal[2]] = 1
+    """docstring"""
+'''
+
 
 @pytest.mark.parametrize(
     ("test_config", "expected_error"),
@@ -34,6 +43,7 @@ class _TestConfig3:
         (_TestConfig1, "must have a default"),
         (_TestConfig2, "must have a docstring"),
         (_TestConfig3, "must use a single Literal"),
+        (_TestConfig4, "must use a single Literal"),
     ],
 )
 def test_config(test_config, expected_error):
